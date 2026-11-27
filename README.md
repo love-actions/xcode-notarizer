@@ -23,9 +23,12 @@ This action supports `.dmg`, `.pkg` file and `.app` folder.
 
 ### Submit with App Store Connect API key
 
+Save the full contents of the `.p8` file in the `API_KEY` secret, including its
+header, footer, and line breaks. Do not Base64-encode it.
+
 ```yaml
 - name: Notarize product
-  uses: love-action/xcode-notarizer@v1
+  uses: love-actions/xcode-notarizer@v1
   with:
     product-path: ./dist/my_app.app
     key-content: ${{ secrets.API_KEY }}
@@ -42,7 +45,7 @@ This action supports `.dmg`, `.pkg` file and `.app` folder.
 | `apple-id`     | `false` | `""`     | Apple ID of the product's developer                          |
 | `app-password` | `false` | `""`     | App specific password of the product                         |
 | `team-id`      | `false` | `""`     | Developer team ID of the product                             |
-| `key-content`  | `false` | `""`     | Content of the App Store Connect API key                     |
+| `key-content`  | `false` | `""`     | Raw `.p8` content of the App Store Connect API key            |
 | `key-id`       | `false` | `""`     | ID of the App Store Connect API key                          |
 | `issuer-id`    | `false` | `""`     | ID of the App Store Connect API issuer                       |
 | `staple`       | `false` | `"true"` | Whether to staple product or not                             |

@@ -27,18 +27,18 @@ inputs:
     required: false
   key-content:
     description: |
-      App Store Connect API key content
+      Raw .p8 content of the App Store Connect API key
       should also specify key-id and issuer-id
     required: false
   key-id:
     description: |
       App Store Connect API key ID
-      should also specify key-base64 and issuer-id
+      should also specify key-content and issuer-id
     required: false
   issuer-id:
     description: |
       App Store Connect API issuer ID
-      should also specify key-base64 and key-id
+      should also specify key-content and key-id
     required: false
   staple:
     description: |
@@ -51,49 +51,56 @@ runs:
   steps:
     - name: Notarize application bundle
       shell: python3 {0}
+      env:
+        PRODUCT_PATH: ${{ inputs.product-path }}
+        APPLE_ID: ${{ inputs.apple-id }}
+        APP_PASSWORD: ${{ inputs.app-password }}
+        TEAM_ID: ${{ inputs.team-id }}
+        KEY_CONTENT: ${{ inputs.key-content }}
+        KEY_ID: ${{ inputs.key-id }}
+        ISSUER_ID: ${{ inputs.issuer-id }}
+        STAPLE: ${{ inputs.staple }}
       run: |
         import json
         import os
         import subprocess
-        package_path = "${{ inputs.product-path }}"
-        temp_file_path = "${{ runner.temp }}/temp_for_notarize.zip"
-        key_content = "${{ inputs.key-content }}"
-        temp_key_path = "${{ runner.temp }}/temp_api_key.p8"
-        key_id = "${{ inputs.key-id }}"
-        issuer_id = "${{ inputs.issuer-id }}"
-        if package_path[-4:] == ".app":
-            print("Product is an app folder, creating temporary zip...")
-            os.system("ditto -c -k --sequesterRsrc --keepParent " + package_path + " " + temp_file_path)
-        else:
-            temp_file_path = package_path
-        notarize_command = "xcrun notarytool submit " + temp_file_path + \
-                           " --output-format json --wait" + \
-                           ' --apple-id "${{ inputs.apple-id }}"' + \
-                           ' --password "${{ inputs.app-password }}"' + \
-                           ' --team-id "${{ inputs.team-id }}"'
-        print("Submitting with notarytool...")
-        if key_content and key_id and issuer_id:
-            print("Using API key, creating temp p8 file...")
-            os.system('echo -n "' + key_content + '" > ' + temp_key_path)
-            notarize_command = "xcrun notarytool submit " + temp_file_path + \
-                               " --output-format json --wait" + \
-                               ' -k ' + temp_key_path + \
-                               ' -d ' + key_id + \
-                               ' -i ' + issuer_id
-        result = json.loads(subprocess.run(notarize_command, stdout=subprocess.PIPE, shell=True).stdout.decode('utf-8'))
-        print("Notarization response:")
-        print(result)
-        if result["status"] == "Accepted":
-            if "${{ inputs.staple }}" != "false":
-                print("Stapling product...")
-                os.system("xcrun stapler staple " + package_path)
-            if package_path[-4:] == ".app":
-                print("Deleting temporary zip...")
-                os.remove(temp_file_path)
+        import tempfile
+        from pathlib import Path
+
+        package_path = os.environ["PRODUCT_PATH"]
+        key_content = os.environ["KEY_CONTENT"]
+        key_id = os.environ["KEY_ID"]
+        issuer_id = os.environ["ISSUER_ID"]
+
+        with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as temp_dir:
+            submission_path = package_path
+            if package_path.endswith(".app"):
+                print("Product is an app folder, creating temporary zip...")
+                submission_path = Path(temp_dir) / "product.zip"
+                subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent",
+                                package_path, submission_path])
+
+            command = ["xcrun", "notarytool", "submit", submission_path,
+                       "--output-format", "json", "--wait"]
             if key_content and key_id and issuer_id:
-                print("Deleting temp p8 file...")
-                os.remove(temp_key_path)
-            print("Notarization succeeded!")
-        else:
-            print("Notarization failed: " + result["message"])
-            exit(1)
+                print("Using API key, creating temp p8 file...")
+                key_path = Path(temp_dir) / "api_key.p8"
+                key_path.write_text(key_content, encoding="utf-8")
+                command += ["-k", key_path, "-d", key_id, "-i", issuer_id]
+            else:
+                command += ["--apple-id", os.environ["APPLE_ID"],
+                            "--password", os.environ["APP_PASSWORD"],
+                            "--team-id", os.environ["TEAM_ID"]]
+
+            print("Submitting with notarytool...")
+            result = json.loads(subprocess.run(command, stdout=subprocess.PIPE).stdout)
+            print("Notarization response:")
+            print(result)
+            if result["status"] != "Accepted":
+                print("Notarization failed: " + result["message"])
+                raise SystemExit(1)
+
+            if os.environ["STAPLE"] != "false":
+                print("Stapling product...")
+                subprocess.run(["xcrun", "stapler", "staple", package_path])
+        print("Notarization succeeded!")
